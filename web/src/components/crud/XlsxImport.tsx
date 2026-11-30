@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from "@/components/ui/table";
 import * as Setting from "@/lib/setting";
+import {importField, importKey, prepareImport} from "./xlsx-import";
 
 interface XlsxImportProps {
   /** the "<translated label>#<field>" list, e.g. Setting.getUserColumns() */
@@ -46,7 +47,7 @@ export function XlsxImport({columns, templateName, uploadApi, successMessage, on
   const downloadTemplate = () => {
     const empty: Record<string, null> = {};
     columns.forEach((column) => {
-      empty[column] = null;
+      empty[importField(column)] = null;
     });
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet([empty]), "Sheet1");
@@ -62,8 +63,14 @@ export function XlsxImport({columns, templateName, uploadApi, successMessage, on
           Setting.showMessage("error", i18next.t("general:No sheets found in file"));
           return;
         }
-        setRows(XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]]));
-        setFile(selected);
+        const prepared = prepareImport(workbook, columns);
+        setRows(prepared.rows);
+        // The native group importer accepts field names, but not translated#field
+        // headers. Normalize only header cells, preserving values and extra fields.
+        setFile(prepared.headersChanged
+          ? new File([XLSX.write(workbook, {type: "array", bookType: "xlsx"})], selected.name,
+            {type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"})
+          : selected);
       } catch (err: any) {
         Setting.showMessage("error", `${i18next.t("general:Failed to upload")}: ${err?.message ?? err}`);
       }
@@ -155,7 +162,7 @@ export function XlsxImport({columns, templateName, uploadApi, successMessage, on
                   <TableRow key={index}>
                     {columns.map((column) => (
                       <TableCell key={column} className="whitespace-nowrap">
-                        {String(row[column] ?? "")}
+                        {String(row[importKey(column)] ?? "")}
                       </TableCell>
                     ))}
                   </TableRow>
